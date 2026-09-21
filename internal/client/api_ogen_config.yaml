@@ -1,0 +1,37 @@
+
+# Generator configuration options.
+generator:
+  # Generator features configuration.
+  features:
+    # Features to enable. Applied after disable list, so entries here take priority.
+    # Default is:
+    # - paths/client
+    # - paths/server
+    # - webhooks/client
+    # - webhooks/server
+    # - ogen/otel
+    # - ogen/unimplemented
+    enable:
+      - 'paths/client'
+      - 'client/security/reentrant'
+      - 'client/request/options'
+      - 'client/request/validation'
+      - 'client/editors'
+    disable_all: true
+
+  # Operation filtering configuration options.
+  filters:
+    # Regular expression to filter paths. If empty, all paths are accepted. Default is empty string.
+    path_regex: ".*"
+    # HTTP methods to keep. If empty, all methods are accepted. Default is empty list.
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE"]
+
+  # Controls convenient error helper generation. See https://ogen.dev/docs/concepts/convenient_errors. Default is "auto".
+  convenient_errors: "auto"
+  # Maps exact content types to known encodings. Default is empty object.
+  content_type_aliases:
+    "text/json": "application/json"
+  # Default encoding to use for wildcard content types (e.g. */* or application/*). If empty, wildcard content types are treated as unsupported. Default is empty string.
+  wildcard_content_type_default: "application/json"
+
+  ignore_not_implemented: ["all"]
