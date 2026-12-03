@@ -28,6 +28,27 @@ func optNilString(value types.String) nmeapi.OptNilString {
 	return nmeapi.NewOptNilString(value.ValueString())
 }
 
+func optNilAutoScaleMethod(value types.String) nmeapi.OptNilAutoScaleMethod {
+	if value.IsNull() || value.IsUnknown() {
+		return nmeapi.OptNilAutoScaleMethod{}
+	}
+	return nmeapi.NewOptNilAutoScaleMethod(nmeapi.AutoScaleMethod(value.ValueString()))
+}
+
+func autoScaleMethodFromOptNil(value nmeapi.OptNilAutoScaleMethod) types.String {
+	if method, ok := value.Get(); ok {
+		return types.StringValue(string(method))
+	}
+	return types.StringNull()
+}
+
+func optNilScriptedActionFailureAction(value types.String) nmeapi.OptNilScriptedActionFailureAction {
+	if value.IsNull() || value.IsUnknown() {
+		return nmeapi.OptNilScriptedActionFailureAction{}
+	}
+	return nmeapi.NewOptNilScriptedActionFailureAction(nmeapi.ScriptedActionFailureAction(value.ValueString()))
+}
+
 func optNilBool(value types.Bool) nmeapi.OptNilBool {
 	if value.IsNull() || value.IsUnknown() {
 		return nmeapi.OptNilBool{}
@@ -88,6 +109,14 @@ func int64FromOptNilInt32(value nmeapi.OptNilInt32) types.Int64 {
 
 func ptr[T any](value T) *T {
 	return &value
+}
+
+func boolPtrFromOptNil(value nmeapi.OptNilBool) *bool {
+	result, ok := value.Get()
+	if !ok {
+		return nil
+	}
+	return &result
 }
 
 func stringPtrFromOptNil(value nmeapi.OptNilString) *string {

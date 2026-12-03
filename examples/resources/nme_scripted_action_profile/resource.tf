@@ -23,7 +23,8 @@ resource "nme_scripted_action_profile" "example" {
     }
 
     on_start = {
-      enabled = true
+      enabled    = true
+      on_failure = "DrainMode"
       scripted_actions = [
         {
           type = "Action"

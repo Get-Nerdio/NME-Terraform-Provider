@@ -54,6 +54,7 @@ Read-Only:
 - `active_directory_id` (Number) NME Active Directory configuration ID for this trigger.
 - `enabled` (Boolean) Whether scripted actions are enabled for this trigger.
 - `id` (Number) NME hostpool scripted action profile configuration ID.
+- `on_failure` (String) Failure policy for this trigger.
 - `scripted_actions` (Attributes List) Scripted actions or scripted action groups assigned to this trigger. (see [below for nested schema](#nestedatt--configurations--on_host_create--scripted_actions))
 
 <a id="nestedatt--configurations--on_host_create--scripted_actions"></a>
@@ -85,6 +86,7 @@ Read-Only:
 - `active_directory_id` (Number) NME Active Directory configuration ID for this trigger.
 - `enabled` (Boolean) Whether scripted actions are enabled for this trigger.
 - `id` (Number) NME hostpool scripted action profile configuration ID.
+- `on_failure` (String) Failure policy for this trigger.
 - `scripted_actions` (Attributes List) Scripted actions or scripted action groups assigned to this trigger. (see [below for nested schema](#nestedatt--configurations--on_remove--scripted_actions))
 
 <a id="nestedatt--configurations--on_remove--scripted_actions"></a>
@@ -116,6 +118,7 @@ Read-Only:
 - `active_directory_id` (Number) NME Active Directory configuration ID for this trigger.
 - `enabled` (Boolean) Whether scripted actions are enabled for this trigger.
 - `id` (Number) NME hostpool scripted action profile configuration ID.
+- `on_failure` (String) Failure policy for this trigger.
 - `scripted_actions` (Attributes List) Scripted actions or scripted action groups assigned to this trigger. (see [below for nested schema](#nestedatt--configurations--on_start--scripted_actions))
 
 <a id="nestedatt--configurations--on_start--scripted_actions"></a>
@@ -147,6 +150,7 @@ Read-Only:
 - `active_directory_id` (Number) NME Active Directory configuration ID for this trigger.
 - `enabled` (Boolean) Whether scripted actions are enabled for this trigger.
 - `id` (Number) NME hostpool scripted action profile configuration ID.
+- `on_failure` (String) Failure policy for this trigger.
 - `scripted_actions` (Attributes List) Scripted actions or scripted action groups assigned to this trigger. (see [below for nested schema](#nestedatt--configurations--on_stop--scripted_actions))
 
 <a id="nestedatt--configurations--on_stop--scripted_actions"></a>
@@ -178,6 +182,7 @@ Read-Only:
 - `active_directory_id` (Number) NME Active Directory configuration ID for this trigger.
 - `enabled` (Boolean) Whether scripted actions are enabled for this trigger.
 - `id` (Number) NME hostpool scripted action profile configuration ID.
+- `on_failure` (String) Failure policy for this trigger.
 - `scripted_actions` (Attributes List) Scripted actions or scripted action groups assigned to this trigger. (see [below for nested schema](#nestedatt--configurations--on_vm_create--scripted_actions))
 
 <a id="nestedatt--configurations--on_vm_create--scripted_actions"></a>

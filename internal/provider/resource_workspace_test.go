@@ -1,14 +1,138 @@
 package provider
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	nmeapi "github.com/nerdio/terraform-provider-nme/internal/client/api"
 )
+
+func TestWorkspaceDeploymentScopeLifecycle(t *testing.T) {
+	ctx := context.Background()
+	for _, scope := range []types.String{types.StringValue("Geographical"), types.StringValue("Regional")} {
+		t.Run(scope.String(), func(t *testing.T) {
+			workspace := nmeapi.ArmWorkspace{
+				ID: nmeapi.WvdObjectId{
+					SubscriptionId: uuid.MustParse("11111111-2222-3333-4444-555555555555"),
+					ResourceGroup:  "rg", Name: "workspace",
+				},
+				Location: "eastus2",
+			}
+			created := false
+			client := newTestGeneratedClient(t, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				var response any = []nmeapi.ArmWorkspace{workspace}
+				if r.Method == http.MethodPost {
+					created = true
+					var input nmeapi.WorkspaceCreate
+					if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+						t.Error(err)
+					}
+					if input.DeploymentScope != nmeapi.WorkspaceDeploymentScope(scope.ValueString()) {
+						t.Errorf("unexpected deployment scope %q", input.DeploymentScope)
+					}
+					response = &nmeapi.ResponseWithJobAndArmWorkspace{
+						Job:     nmeapi.JobShortInfo{ID: 1, Status: nmeapi.JobStatusEnumCompleted},
+						Payload: nmeapi.NewOptNilArmWorkspace(workspace),
+					}
+				}
+				if err := json.NewEncoder(w).Encode(response); err != nil {
+					t.Error(err)
+				}
+			})
+			r := &workspaceResource{client: client}
+			var schemaResp resource.SchemaResponse
+			r.Schema(ctx, resource.SchemaRequest{}, &schemaResp)
+			model := flattenWorkspace(workspace)
+			model.DeploymentScope = scope
+			state := tfsdk.State{Schema: schemaResp.Schema}
+			if diags := state.Set(ctx, &model); diags.HasError() {
+				t.Fatal(diags)
+			}
+			var diags diag.Diagnostics
+			input := expandWorkspaceCreate(model, &diags)
+			if diags.HasError() || input.Validate() != nil {
+				t.Fatalf("invalid create payload: %v, %v", diags, input.Validate())
+			}
+			resp := resource.CreateResponse{State: tfsdk.State{Schema: schemaResp.Schema}}
+			r.Create(ctx, resource.CreateRequest{Plan: tfsdk.Plan{Schema: schemaResp.Schema, Raw: state.Raw}}, &resp)
+			if resp.Diagnostics.HasError() || !created {
+				t.Fatalf("create failed: %v", resp.Diagnostics)
+			}
+			state = resp.State
+			readResp := resource.ReadResponse{State: state}
+			r.Read(ctx, resource.ReadRequest{State: state}, &readResp)
+			if readResp.Diagnostics.HasError() {
+				t.Fatal(readResp.Diagnostics)
+			}
+			var got workspaceModel
+			if diags := readResp.State.Get(ctx, &got); diags.HasError() {
+				t.Fatal(diags)
+			}
+			if !got.DeploymentScope.Equal(scope) {
+				t.Fatalf("refresh changed scope from %s to %s", scope, got.DeploymentScope)
+			}
+
+			d := &workspaceDataSource{client: client}
+			var dsSchema datasource.SchemaResponse
+			d.Schema(ctx, datasource.SchemaRequest{}, &dsSchema)
+			config := tfsdk.Config{Schema: dsSchema.Schema}
+			dsState := tfsdk.State{Schema: dsSchema.Schema}
+			if diags := dsState.Set(ctx, &workspaceDataSourceModel{
+				ResourceGroupID: model.ResourceGroupID, Name: model.Name,
+			}); diags.HasError() {
+				t.Fatal(diags)
+			}
+			config.Raw = dsState.Raw
+			dsResp := datasource.ReadResponse{State: tfsdk.State{Schema: dsSchema.Schema}}
+			d.Read(ctx, datasource.ReadRequest{Config: config}, &dsResp)
+			if dsResp.Diagnostics.HasError() {
+				t.Fatal(dsResp.Diagnostics)
+			}
+		})
+	}
+}
+
+func TestWorkspaceDeploymentScopeRequiredAndImport(t *testing.T) {
+	ctx := context.Background()
+	r := &workspaceResource{}
+	var schemaResp resource.SchemaResponse
+	r.Schema(ctx, resource.SchemaRequest{}, &schemaResp)
+	scopeAttr := schemaResp.Schema.Attributes["deployment_scope"].(schema.StringAttribute)
+	if !scopeAttr.IsRequired() {
+		t.Fatal("deployment scope must be required")
+	}
+	if !stringPlanRequiresReplace(ctx, scopeAttr.PlanModifiers, "Geographical", "Regional") {
+		t.Fatal("changing deployment scope must require replacement")
+	}
+	model := workspaceModel{DeploymentScope: types.StringNull()}
+	state := tfsdk.State{Schema: schemaResp.Schema}
+	if diags := state.Set(ctx, &model); diags.HasError() {
+		t.Fatal(diags)
+	}
+	importResp := resource.ImportStateResponse{State: state}
+	r.ImportState(ctx, resource.ImportStateRequest{ID: "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg/providers/Microsoft.DesktopVirtualization/workspaces/workspace"}, &importResp)
+	if importResp.Diagnostics.HasError() {
+		t.Fatal(importResp.Diagnostics)
+	}
+	var imported workspaceModel
+	if diags := importResp.State.Get(ctx, &imported); diags.HasError() {
+		t.Fatal(diags)
+	}
+	if !imported.DeploymentScope.IsNull() {
+		t.Fatal("import must not invent a deployment scope")
+	}
+}
 
 func TestExpandWorkspaceCreateMapsTerraformModelToAPI(t *testing.T) {
 	subscriptionID := "11111111-2222-3333-4444-555555555555"
@@ -18,6 +142,7 @@ func TestExpandWorkspaceCreateMapsTerraformModelToAPI(t *testing.T) {
 		Location:        types.StringValue("eastus2"),
 		FriendlyName:    types.StringValue("Workspace Test"),
 		Description:     types.StringValue("Workspace description"),
+		DeploymentScope: types.StringValue("Geographical"),
 	}
 
 	var diags diag.Diagnostics

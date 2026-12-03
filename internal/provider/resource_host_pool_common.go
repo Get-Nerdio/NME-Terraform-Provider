@@ -281,6 +281,8 @@ func (v hostPoolShapeConfigValidator[T]) ValidateResource(ctx context.Context, r
 		return
 	}
 
+	validateHostPoolFSLogixConfig(ctx, model.baseModel().FSLogix, &resp.Diagnostics)
+
 	validateHostPoolShape(model.baseModel(), &resp.Diagnostics)
 }
 
@@ -1025,6 +1027,40 @@ func validateHostPoolShape(model hostPoolBaseTerraformModel, diags *diag.Diagnos
 		if !model.LoadBalancerType.IsUnknown() && loadBalancerType != "" && loadBalancerType != string(nmeapi.HostLoadBalancingEnumBreadthFirst) && loadBalancerType != string(nmeapi.HostLoadBalancingEnumDepthFirst) {
 			diags.AddAttributeError(path.Root("load_balancer_type"), "Invalid load balancer type", "Pooled host pools require BreadthFirst or DepthFirst load balancing.")
 		}
+	}
+}
+
+func validateHostPoolFSLogixConfig(ctx context.Context, fslogix types.Object, diags *diag.Diagnostics) {
+	if fslogix.IsNull() || fslogix.IsUnknown() {
+		return
+	}
+
+	model, ok := expandObject[hostPoolFSLogixTerraformModel](ctx, fslogix, diags)
+	if !ok {
+		return
+	}
+
+	enabled, enabledKnown := hostPoolValidationBool(model.Enabled)
+	if !enabledKnown {
+		return
+	}
+
+	idValue, idKnown := hostPoolValidationString(model.ID)
+	idProvided := model.ID.IsUnknown() || (idKnown && idValue != "")
+
+	switch {
+	case enabled && idKnown && !idProvided:
+		diags.AddAttributeError(
+			path.Root("fslogix").AtName("id"),
+			"Missing FSLogix profile ID",
+			"Set `fslogix.id` when `fslogix.enabled` is true.",
+		)
+	case !enabled && idProvided:
+		diags.AddAttributeError(
+			path.Root("fslogix").AtName("id"),
+			"Unexpected FSLogix profile ID",
+			"Remove `fslogix.id` when `fslogix.enabled` is false. FSLogix must be enabled to assign a profile; the ID is ignored while FSLogix is disabled.",
+		)
 	}
 }
 

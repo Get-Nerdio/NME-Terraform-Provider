@@ -2,12 +2,41 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	nmeapi "github.com/nerdio/terraform-provider-nme/internal/client/api"
 )
+
+func TestRDPDefaultSelectionPreservesEmptySettings(t *testing.T) {
+	updated := false
+	client := newTestGeneratedClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPatch {
+			updated = true
+			var payload map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+				t.Error(err)
+			}
+			if len(payload) != 1 || payload["isDefault"] != true {
+				t.Errorf("default selection must not modify profile content: %#v", payload)
+			}
+			fmt.Fprint(w, `{"jobs":[]}`)
+			return
+		}
+		fmt.Fprint(w, `{"id":42,"name":"empty","settings":"","isDefault":false}`)
+	})
+	if err := setGeneratedHostPoolRdpProfileDefault(context.Background(), client, 42); err != nil {
+		t.Fatal(err)
+	}
+	if !updated {
+		t.Fatal("default selection did not update the profile")
+	}
+}
 
 func TestRDPDefaultProfileSchemaIsMinimal(t *testing.T) {
 	ctx := context.Background()

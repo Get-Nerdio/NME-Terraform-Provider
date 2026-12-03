@@ -2,8 +2,11 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -13,6 +16,113 @@ import (
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 	nmeapi "github.com/nerdio/terraform-provider-nme/internal/client/api"
 )
+
+func TestAutoScaleMethodRoundTripAndHostPoolPropagation(t *testing.T) {
+	ctx := context.Background()
+	for _, method := range []nmeapi.OptNilAutoScaleMethod{
+		{}, nmeapi.NewOptNilAutoScaleMethod(nmeapi.AutoScaleMethodDynamic), nmeapi.NewOptNilAutoScaleMethod(nmeapi.AutoScaleMethodPowerManagement),
+	} {
+		t.Run(string(method.Value), func(t *testing.T) {
+			var diags diag.Diagnostics
+			cfg := nmeapi.AutoScaleDefaultConfiguration{AutoScaleMethod: method}
+			model := flattenAutoScaleDefaultConfig(ctx, cfg, &diags)
+			create := expandAutoScaleDefaultConfig(ctx, model, &diags)
+			update := expandAutoScaleDefaultConfigUpdate(ctx, model, &diags)
+			profile := nmeapi.AutoScaleProfile{Mode: nmeapi.ScalingModeEnumDefault, Default: nmeapi.NewOptNilAutoScaleDefaultConfiguration(cfg)}
+			hostPool, err := dynamicPoolConfigurationFromProfile(profile, hostPoolAutoScaleConfig{}, false)
+			if diags.HasError() || err != nil {
+				t.Fatalf("conversion failed: %v, %v", diags, err)
+			}
+			if create.AutoScaleMethod != method || update.AutoScaleMethod != method || hostPool.AutoScaleMethod != method {
+				t.Fatal("auto-scale method was lost or defaulted")
+			}
+			payload, err := json.Marshal(&update)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(payload), `"autoScaleMethod"`) != method.IsSet() {
+				t.Fatalf("unexpected method serialization: %s", payload)
+			}
+		})
+	}
+}
+
+func TestAutoScaleShrinkSessionTypeRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	sessionAttr := personalAutoShrinkConfigSchema().Attributes["session_type"].(schema.StringAttribute)
+	if !sessionAttr.IsRequired() {
+		t.Fatal("session type must be required for a configured shrink trigger")
+	}
+	for _, session := range []nmeapi.PersonalAutoShrinkSessionType{nmeapi.PersonalAutoShrinkSessionTypeAll, nmeapi.PersonalAutoShrinkSessionTypeActive} {
+		var diags diag.Diagnostics
+		api := nmeapi.DynamicPoolTriggerInfo{
+			TriggerType: nmeapi.AutoScaleCriteriaTypePersonalAutoShrink,
+			PersonalAutoShrink: nmeapi.NewOptNilPersonalAutoShrinkConfiguration(nmeapi.PersonalAutoShrinkConfiguration{
+				Action: nmeapi.PersonalAutoShrinkActionDeleteVm, SessionType: session,
+				HostIdleDaysThreshold: 30, DeletionDelay: 1,
+			}),
+		}
+		model := flattenTrigger(ctx, api, &diags)
+		result := expandTrigger(ctx, model, &diags)
+		if diags.HasError() {
+			t.Fatal(diags)
+		}
+		shrink, ok := result.PersonalAutoShrink.Get()
+		if !ok || shrink.SessionType != session {
+			t.Fatalf("lost shrink session type: %#v", result)
+		}
+		if err := shrink.Validate(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestAutoScaleDataSourceStoresPersonalTriggerObjects(t *testing.T) {
+	ctx := context.Background()
+	var schemaResp datasource.SchemaResponse
+	NewAutoScaleProfileDataSource().Schema(ctx, datasource.SchemaRequest{}, &schemaResp)
+	triggers := []nmeapi.DynamicPoolTriggerInfo{
+		{
+			TriggerType:      nmeapi.AutoScaleCriteriaTypePersonalAutoGrow,
+			PersonalAutoGrow: nmeapi.NewOptNilPersonalAutoGrowConfiguration(nmeapi.PersonalAutoGrowConfiguration{Unit: 1, UnassignedThreshold: 3}),
+		},
+		{
+			TriggerType: nmeapi.AutoScaleCriteriaTypePersonalAutoShrink,
+			PersonalAutoShrink: nmeapi.NewOptNilPersonalAutoShrinkConfiguration(nmeapi.PersonalAutoShrinkConfiguration{
+				Action: nmeapi.PersonalAutoShrinkActionDeleteVm, SessionType: nmeapi.PersonalAutoShrinkSessionTypeActive,
+			}),
+		},
+	}
+	for _, mode := range []nmeapi.ScalingModeEnum{nmeapi.ScalingModeEnumDefault, nmeapi.ScalingModeEnumUserDriven, nmeapi.ScalingModeEnumWorkingHours} {
+		t.Run(string(mode), func(t *testing.T) {
+			profile := nmeapi.AutoScaleProfile{ID: 1, Name: "profile", Mode: mode}
+			switch mode {
+			case nmeapi.ScalingModeEnumDefault:
+				profile.Default = nmeapi.NewOptNilAutoScaleDefaultConfiguration(nmeapi.AutoScaleDefaultConfiguration{
+					Triggers: triggers, AutoScaleMethod: nmeapi.NewOptNilAutoScaleMethod(nmeapi.AutoScaleMethodPowerManagement),
+				})
+			case nmeapi.ScalingModeEnumUserDriven:
+				profile.UserDriven = nmeapi.NewOptNilAutoScaleUserDrivenConfiguration(nmeapi.AutoScaleUserDrivenConfiguration{Triggers: triggers})
+			case nmeapi.ScalingModeEnumWorkingHours:
+				profile.WorkingHours = nmeapi.NewOptNilAutoScaleWorkingHoursConfiguration(nmeapi.AutoScaleWorkingHoursConfiguration{Triggers: triggers})
+			}
+			var diags diag.Diagnostics
+			model := flattenAutoScaleProfile(ctx, profile, &diags)
+			state := tfsdk.State{Schema: schemaResp.Schema}
+			diags.Append(state.Set(ctx, &model)...)
+			if diags.HasError() {
+				t.Fatal(diags)
+			}
+			var stored autoScaleProfileModel
+			if diags := state.Get(ctx, &stored); diags.HasError() {
+				t.Fatal(diags)
+			}
+			if !stored.Default.Equal(model.Default) || !stored.UserDriven.Equal(model.UserDriven) || !stored.WorkingHours.Equal(model.WorkingHours) {
+				t.Fatal("data source state did not preserve the nested profile")
+			}
+		})
+	}
+}
 
 func TestAutoScaleProfileSchemaModeRequiresReplace(t *testing.T) {
 	ctx := context.Background()

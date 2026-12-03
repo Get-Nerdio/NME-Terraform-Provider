@@ -47,10 +47,11 @@ type scriptedActionProfileConfigurationsModel struct {
 }
 
 type scriptedActionProfileConfigurationModel struct {
-	ID                types.Int64 `tfsdk:"id"`
-	Enabled           types.Bool  `tfsdk:"enabled"`
-	ScriptedActions   types.List  `tfsdk:"scripted_actions"`
-	ActiveDirectoryID types.Int64 `tfsdk:"active_directory_id"`
+	ID                types.Int64  `tfsdk:"id"`
+	Enabled           types.Bool   `tfsdk:"enabled"`
+	ScriptedActions   types.List   `tfsdk:"scripted_actions"`
+	ActiveDirectoryID types.Int64  `tfsdk:"active_directory_id"`
+	OnFailure         types.String `tfsdk:"on_failure"`
 }
 
 type scriptedActionProfileOptionModel struct {
@@ -146,6 +147,14 @@ func scriptedActionProfileConfigurationSchema(description string) schema.SingleN
 			"enabled": schema.BoolAttribute{
 				Required:            true,
 				MarkdownDescription: "Whether scripted actions are enabled for this trigger.",
+			},
+			"on_failure": schema.StringAttribute{
+				Optional:            true,
+				Computed:            true,
+				MarkdownDescription: "Failure policy: None, DrainMode, or DrainModeAndRestrictAutoscale.",
+				Validators: []validator.String{
+					stringvalidator.OneOf(string(nmeapi.ScriptedActionFailureActionNone), string(nmeapi.ScriptedActionFailureActionDrainMode), string(nmeapi.ScriptedActionFailureActionDrainModeAndRestrictAutoscale)),
+				},
 			},
 			"active_directory_id": schema.Int64Attribute{
 				Optional:            true,
@@ -455,6 +464,7 @@ func expandScriptedActionProfileConfigurationsUpdate(ctx context.Context, model 
 func expandScriptedActionProfileConfigurationCreate(ctx context.Context, value types.Object, diags *diag.Diagnostics) nmeapi.HostPoolScriptedActionProfileConfigurationCreate {
 	model, _ := expandObject[scriptedActionProfileConfigurationModel](ctx, value, diags)
 	return nmeapi.HostPoolScriptedActionProfileConfigurationCreate{
+		OnFailure:         optNilScriptedActionFailureAction(model.OnFailure),
 		Enabled:           model.Enabled.ValueBool(),
 		ScriptedActions:   expandScriptedActionProfileOptions(ctx, model.ScriptedActions, diags),
 		ActiveDirectoryId: optNilInt32(model.ActiveDirectoryID),
@@ -464,6 +474,7 @@ func expandScriptedActionProfileConfigurationCreate(ctx context.Context, value t
 func expandScriptedActionProfileConfigurationUpdate(ctx context.Context, value types.Object, diags *diag.Diagnostics) nmeapi.HostPoolScriptedActionProfileConfigurationUpdate {
 	model, _ := expandObject[scriptedActionProfileConfigurationModel](ctx, value, diags)
 	return nmeapi.HostPoolScriptedActionProfileConfigurationUpdate{
+		OnFailure:         optNilScriptedActionFailureAction(model.OnFailure),
 		Enabled:           optNilBool(model.Enabled),
 		ScriptedActions:   nmeapi.NewOptNilScriptedActionOptionArray(expandScriptedActionProfileOptions(ctx, model.ScriptedActions, diags)),
 		ActiveDirectoryId: optNilInt32(model.ActiveDirectoryID),
@@ -524,6 +535,7 @@ func flattenScriptedActionProfileConfigurations(ctx context.Context, configs nme
 
 func flattenScriptedActionProfileConfiguration(ctx context.Context, config nmeapi.HostPoolScriptedActionProfileConfiguration, diags *diag.Diagnostics) types.Object {
 	model := scriptedActionProfileConfigurationModel{
+		OnFailure:         types.StringValue(string(config.OnFailure)),
 		ID:                types.Int64Value(int64(config.ID)),
 		Enabled:           types.BoolValue(config.Enabled),
 		ScriptedActions:   flattenScriptedActionProfileOptions(ctx, config.ScriptedActions, diags),
@@ -591,6 +603,7 @@ func scriptedActionProfileConfigurationsAttrTypes() map[string]attr.Type {
 
 func scriptedActionProfileConfigurationAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
+		"on_failure":          types.StringType,
 		"id":                  types.Int64Type,
 		"enabled":             types.BoolType,
 		"scripted_actions":    types.ListType{ElemType: types.ObjectType{AttrTypes: scriptedActionProfileOptionAttrTypes()}},

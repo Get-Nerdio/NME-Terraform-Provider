@@ -27,6 +27,7 @@ resource "nme_workspace" "example" {
   resource_group_id = nme_linked_resource_group.example.id
   name              = "tf-test-workspace"
   location          = "westeurope"
+  deployment_scope  = "Geographical"
   friendly_name     = "TF Test Workspace"
   description       = "Terraform-managed workspace for host pools"
 }

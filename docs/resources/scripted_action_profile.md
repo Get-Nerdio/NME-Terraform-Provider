@@ -38,7 +38,8 @@ resource "nme_scripted_action_profile" "example" {
     }
 
     on_start = {
-      enabled = true
+      enabled    = true
+      on_failure = "DrainMode"
       scripted_actions = [
         {
           type = "Action"
@@ -103,6 +104,7 @@ Required:
 Optional:
 
 - `active_directory_id` (Number) NME Active Directory configuration ID for this trigger.
+- `on_failure` (String) Failure policy: None, DrainMode, or DrainModeAndRestrictAutoscale.
 
 Read-Only:
 
@@ -143,6 +145,7 @@ Required:
 Optional:
 
 - `active_directory_id` (Number) NME Active Directory configuration ID for this trigger.
+- `on_failure` (String) Failure policy: None, DrainMode, or DrainModeAndRestrictAutoscale.
 
 Read-Only:
 
@@ -183,6 +186,7 @@ Required:
 Optional:
 
 - `active_directory_id` (Number) NME Active Directory configuration ID for this trigger.
+- `on_failure` (String) Failure policy: None, DrainMode, or DrainModeAndRestrictAutoscale.
 
 Read-Only:
 
@@ -223,6 +227,7 @@ Required:
 Optional:
 
 - `active_directory_id` (Number) NME Active Directory configuration ID for this trigger.
+- `on_failure` (String) Failure policy: None, DrainMode, or DrainModeAndRestrictAutoscale.
 
 Read-Only:
 
@@ -263,6 +268,7 @@ Required:
 Optional:
 
 - `active_directory_id` (Number) NME Active Directory configuration ID for this trigger.
+- `on_failure` (String) Failure policy: None, DrainMode, or DrainModeAndRestrictAutoscale.
 
 Read-Only:
 

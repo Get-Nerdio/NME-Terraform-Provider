@@ -7,12 +7,14 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	nmeapi "github.com/nerdio/terraform-provider-nme/internal/client/api"
 )
@@ -32,6 +34,7 @@ type workspaceModel struct {
 	Location        types.String `tfsdk:"location"`
 	FriendlyName    types.String `tfsdk:"friendly_name"`
 	Description     types.String `tfsdk:"description"`
+	DeploymentScope types.String `tfsdk:"deployment_scope"`
 }
 
 func NewWorkspaceResource() resource.Resource {
@@ -78,6 +81,16 @@ func (r *workspaceResource) Schema(ctx context.Context, req resource.SchemaReque
 				Optional:            true,
 				Computed:            true,
 				MarkdownDescription: "Friendly display name for the workspace. Updates are not supported until the generated NME workspace update API is available.",
+			},
+			"deployment_scope": schema.StringAttribute{
+				Required:            true,
+				MarkdownDescription: "Workspace deployment scope: Geographical or Regional.",
+				Validators: []validator.String{
+					stringvalidator.OneOf(string(nmeapi.WorkspaceDeploymentScopeGeographical), string(nmeapi.WorkspaceDeploymentScopeRegional)),
+				},
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.RequiresReplace(),
+				},
 			},
 			"description": schema.StringAttribute{
 				Optional:            true,
@@ -131,6 +144,7 @@ func (r *workspaceResource) Create(ctx context.Context, req resource.CreateReque
 	if created != nil {
 		if workspace, ok := created.Payload.Get(); ok {
 			state := flattenWorkspace(workspace)
+			state.DeploymentScope = plan.DeploymentScope
 			resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 			return
 		}
@@ -149,6 +163,7 @@ func (r *workspaceResource) Create(ctx context.Context, req resource.CreateReque
 	}
 
 	state := flattenWorkspace(*workspace)
+	state.DeploymentScope = plan.DeploymentScope
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
@@ -181,6 +196,7 @@ func (r *workspaceResource) Read(ctx context.Context, req resource.ReadRequest, 
 	}
 
 	newState := flattenWorkspace(*workspace)
+	newState.DeploymentScope = state.DeploymentScope
 	resp.Diagnostics.Append(resp.State.Set(ctx, &newState)...)
 }
 
@@ -235,7 +251,7 @@ func (r *workspaceResource) ImportState(ctx context.Context, req resource.Import
 	}
 
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), importID.String())...)
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("resource_group_id"), importID.ResourceGroupID())...)
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("resource_group_id"), importID.ResourceGroupID().String())...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("name"), importID.Name)...)
 }
 
@@ -251,9 +267,10 @@ func expandWorkspaceCreate(model workspaceModel, diags *diag.Diagnostics) nmeapi
 			ResourceGroup:  resourceGroupID.ResourceGroup,
 			Name:           strings.TrimSpace(model.Name.ValueString()),
 		},
-		Location:     strings.TrimSpace(model.Location.ValueString()),
-		FriendlyName: optNilString(model.FriendlyName),
-		Description:  optNilString(model.Description),
+		Location:        strings.TrimSpace(model.Location.ValueString()),
+		FriendlyName:    optNilString(model.FriendlyName),
+		Description:     optNilString(model.Description),
+		DeploymentScope: nmeapi.WorkspaceDeploymentScope(model.DeploymentScope.ValueString()),
 	}
 }
 
@@ -268,4 +285,3 @@ func flattenWorkspace(workspace nmeapi.ArmWorkspace) workspaceModel {
 		Description:     stringFromOptNil(workspace.Description),
 	}
 }
-

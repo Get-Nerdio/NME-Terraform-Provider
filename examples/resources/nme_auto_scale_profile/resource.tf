@@ -4,6 +4,8 @@ resource "nme_auto_scale_profile" "default_mode" {
   description = "Profile with default settings."
 
   default = {
+    auto_scale_method = "Dynamic"
+
     avd_properties = {
       max_sessions_per_host = 10
       load_balancing        = "BreadthFirst"
@@ -126,6 +128,7 @@ resource "nme_auto_scale_profile" "working_hours_mode" {
       {
         trigger_type = "PersonalAutoShrink"
         personal_auto_shrink = {
+          session_type                        = "All"
           action                              = "DeleteVm"
           host_idle_days_threshold            = 30
           deletion_delay                      = 1
@@ -238,6 +241,7 @@ resource "nme_auto_scale_profile" "user_driven_mode" {
       {
         trigger_type = "PersonalAutoShrink"
         personal_auto_shrink = {
+          session_type                        = "All"
           action                              = "DeleteVm"
           host_idle_days_threshold            = 30
           deletion_delay                      = 1

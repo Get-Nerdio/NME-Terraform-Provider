@@ -57,7 +57,7 @@ func (r *rdpProfileResource) Schema(ctx context.Context, req resource.SchemaRequ
 			},
 			"settings": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "Raw RDP settings string for the profile.",
+				MarkdownDescription: "Raw RDP settings string for the profile. An empty string is allowed.",
 			},
 		},
 	}
@@ -225,9 +225,6 @@ func (r *rdpProfileResource) ImportState(ctx context.Context, req resource.Impor
 func validateRDPProfileConfig(model rdpProfileModel, diags *diag.Diagnostics) {
 	if !model.Name.IsNull() && !model.Name.IsUnknown() && strings.TrimSpace(model.Name.ValueString()) == "" {
 		diags.AddAttributeError(path.Root("name"), "Invalid hostpool RDP profile name", "Hostpool RDP profile name cannot be empty")
-	}
-	if !model.Settings.IsNull() && !model.Settings.IsUnknown() && strings.TrimSpace(model.Settings.ValueString()) == "" {
-		diags.AddAttributeError(path.Root("settings"), "Invalid hostpool RDP profile settings", "Hostpool RDP profile settings cannot be empty")
 	}
 }
 

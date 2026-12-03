@@ -27,6 +27,7 @@ resource "nme_workspace" "example" {
   resource_group_id = nme_linked_resource_group.example.id
   name              = "tf-test-workspace"
   location          = "westeurope"
+  deployment_scope  = "Geographical"
   friendly_name     = "TF Test Workspace"
   description       = "Terraform-managed workspace for tests"
 }
@@ -37,6 +38,7 @@ resource "nme_workspace" "example" {
 
 ### Required
 
+- `deployment_scope` (String) Workspace deployment scope: Geographical or Regional.
 - `location` (String) Azure location for the workspace.
 - `name` (String) Azure Virtual Desktop workspace name.
 - `resource_group_id` (String) Azure resource group ID that contains the workspace. This can reference `nme_linked_resource_group.example.id` or `data.nme_linked_resource_group.example.id`.

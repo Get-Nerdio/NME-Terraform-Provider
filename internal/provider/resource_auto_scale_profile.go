@@ -40,6 +40,7 @@ type autoScaleProfileModel struct {
 }
 
 type autoScaleDefaultConfigModel struct {
+	AutoScaleMethod  types.String              `tfsdk:"auto_scale_method"`
 	AvdProperties    sharedAvdPropertiesModel  `tfsdk:"avd_properties"`
 	Size             hostPoolSizeModel         `tfsdk:"size"`
 	Triggers         []dynamicPoolTriggerModel `tfsdk:"triggers"`
@@ -142,6 +143,7 @@ type autoScaleAdObjectModel struct {
 }
 
 type personalAutoShrinkConfigModel struct {
+	SessionType                      types.String `tfsdk:"session_type"`
 	Action                           types.String `tfsdk:"action"`
 	HostIdleDaysThreshold            types.Int64  `tfsdk:"host_idle_days_threshold"`
 	DeletionDelay                    types.Int64  `tfsdk:"deletion_delay"`
@@ -323,6 +325,14 @@ func autoScaleDefaultConfigSchema() schema.SingleNestedAttribute {
 		Computed:            true,
 		MarkdownDescription: "Configuration for Default scaling mode.",
 		Attributes: map[string]schema.Attribute{
+			"auto_scale_method": schema.StringAttribute{
+				Optional:            true,
+				Computed:            true,
+				MarkdownDescription: "Auto-scale method: Dynamic or PowerManagement.",
+				Validators: []validator.String{
+					stringvalidator.OneOf(string(nmeapi.AutoScaleMethodDynamic), string(nmeapi.AutoScaleMethodPowerManagement)),
+				},
+			},
 			"avd_properties":     sharedAvdPropertiesSchema(),
 			"size":               hostPoolSizeSchema(),
 			"triggers":           triggersSchema(),
@@ -552,6 +562,13 @@ func personalAutoShrinkConfigSchema() schema.SingleNestedAttribute {
 		Computed:            true,
 		MarkdownDescription: "Personal auto-shrink trigger configuration.",
 		Attributes: map[string]schema.Attribute{
+			"session_type": schema.StringAttribute{
+				Required:            true,
+				MarkdownDescription: "Sessions considered when shrinking: All or Active.",
+				Validators: []validator.String{
+					stringvalidator.OneOf(string(nmeapi.PersonalAutoShrinkSessionTypeAll), string(nmeapi.PersonalAutoShrinkSessionTypeActive)),
+				},
+			},
 			"action": schema.StringAttribute{
 				Required:            true,
 				MarkdownDescription: "Shrink action.",
@@ -1319,6 +1336,7 @@ func expandAutoScaleProfileUpdate(ctx context.Context, model autoScaleProfileMod
 
 func expandAutoScaleDefaultConfig(ctx context.Context, model autoScaleDefaultConfigModel, diags *diag.Diagnostics) nmeapi.AutoScaleDefaultConfiguration {
 	return nmeapi.AutoScaleDefaultConfiguration{
+		AutoScaleMethod:  optNilAutoScaleMethod(model.AutoScaleMethod),
 		AvdProperties:    expandSharedAvdProperties(model.AvdProperties),
 		Size:             expandHostPoolSize(model.Size),
 		Triggers:         expandTriggers(ctx, model.Triggers, diags),
@@ -1331,6 +1349,7 @@ func expandAutoScaleDefaultConfig(ctx context.Context, model autoScaleDefaultCon
 
 func expandAutoScaleDefaultConfigUpdate(ctx context.Context, model autoScaleDefaultConfigModel, diags *diag.Diagnostics) nmeapi.AutoScaleDefaultConfigurationUpdate {
 	return nmeapi.AutoScaleDefaultConfigurationUpdate{
+		AutoScaleMethod:  optNilAutoScaleMethod(model.AutoScaleMethod),
 		AvdProperties:    nmeapi.NewOptNilSharedAvdProperties(expandSharedAvdProperties(model.AvdProperties)),
 		Size:             nmeapi.NewOptNilHostPoolSize(expandHostPoolSize(model.Size)),
 		ScaleInPolicy:    nmeapi.NewOptNilScaleInPolicy(expandScaleInPolicy(ctx, model.ScaleInPolicy, diags)),
@@ -1478,6 +1497,7 @@ func expandTrigger(ctx context.Context, model dynamicPoolTriggerModel, diags *di
 	}
 	if personalAutoShrinkModel, ok := expandObject[personalAutoShrinkConfigModel](ctx, model.PersonalAutoShrink, diags); ok {
 		cfg := nmeapi.PersonalAutoShrinkConfiguration{
+			SessionType:                      nmeapi.PersonalAutoShrinkSessionType(personalAutoShrinkModel.SessionType.ValueString()),
 			Action:                           nmeapi.PersonalAutoShrinkAction(personalAutoShrinkModel.Action.ValueString()),
 			HostIdleDaysThreshold:            int32(personalAutoShrinkModel.HostIdleDaysThreshold.ValueInt64()),
 			DeletionDelay:                    int32(personalAutoShrinkModel.DeletionDelay.ValueInt64()),
@@ -1786,6 +1806,7 @@ func flattenAutoScaleProfile(ctx context.Context, profile nmeapi.AutoScaleProfil
 
 func flattenAutoScaleDefaultConfig(ctx context.Context, cfg nmeapi.AutoScaleDefaultConfiguration, diags *diag.Diagnostics) autoScaleDefaultConfigModel {
 	return autoScaleDefaultConfigModel{
+		AutoScaleMethod:  autoScaleMethodFromOptNil(cfg.AutoScaleMethod),
 		AvdProperties:    flattenSharedAvdProperties(cfg.AvdProperties),
 		Size:             flattenHostPoolSize(cfg.Size),
 		Triggers:         flattenTriggers(ctx, cfg.Triggers, diags),
@@ -1915,6 +1936,7 @@ func flattenTrigger(ctx context.Context, trigger nmeapi.DynamicPoolTriggerInfo, 
 	}
 	if personalAutoShrink, ok := trigger.PersonalAutoShrink.Get(); ok {
 		shrinkModel := personalAutoShrinkConfigModel{
+			SessionType:                      types.StringValue(string(personalAutoShrink.SessionType)),
 			Action:                           types.StringValue(string(personalAutoShrink.Action)),
 			HostIdleDaysThreshold:            types.Int64Value(int64(personalAutoShrink.HostIdleDaysThreshold)),
 			DeletionDelay:                    types.Int64Value(int64(personalAutoShrink.DeletionDelay)),
@@ -2179,6 +2201,7 @@ func sessionHostStatusesToStringsAutoScale(values []nmeapi.SessionHostStatus) []
 
 func autoScaleDefaultConfigAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
+		"auto_scale_method":  types.StringType,
 		"avd_properties":     types.ObjectType{AttrTypes: sharedAvdPropertiesAttrTypes()},
 		"size":               types.ObjectType{AttrTypes: hostPoolSizeAttrTypes()},
 		"triggers":           types.ListType{ElemType: types.ObjectType{AttrTypes: dynamicPoolTriggerAttrTypes()}},
@@ -2264,6 +2287,7 @@ func autoScaleAdObjectAttrTypes() map[string]attr.Type {
 
 func personalAutoShrinkConfigAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
+		"session_type":                        types.StringType,
 		"action":                              types.StringType,
 		"host_idle_days_threshold":            types.Int64Type,
 		"deletion_delay":                      types.Int64Type,

@@ -25,7 +25,7 @@ resource "nme_rdp_profile" "example" {
 ### Required
 
 - `name` (String) Hostpool RDP profile name.
-- `settings` (String) Raw RDP settings string for the profile.
+- `settings` (String) Raw RDP settings string for the profile. An empty string is allowed.
 
 ### Read-Only
 

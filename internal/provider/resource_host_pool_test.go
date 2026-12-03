@@ -2,7 +2,11 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -795,7 +799,58 @@ func TestFlattenHostPoolFSLogixUsesAPIEnableFlag(t *testing.T) {
 	}
 }
 
-func TestFlattenHostPoolVMDeploymentMapsDedicatedHostOptNilStrings(t *testing.T) {
+func TestValidateHostPoolFSLogixConfig(t *testing.T) {
+	ctx := context.Background()
+
+	disabledWithID := mustObject(t, ctx, hostPoolFSLogixAttrTypes(), hostPoolFSLogixTerraformModel{
+		Enabled: types.BoolValue(false),
+		ID:      types.StringValue("173"),
+	})
+	disabledWithUnknownID := mustObject(t, ctx, hostPoolFSLogixAttrTypes(), hostPoolFSLogixTerraformModel{
+		Enabled: types.BoolValue(false),
+		ID:      types.StringUnknown(),
+	})
+	disabledWithoutID := mustObject(t, ctx, hostPoolFSLogixAttrTypes(), hostPoolFSLogixTerraformModel{
+		Enabled: types.BoolValue(false),
+		ID:      types.StringNull(),
+	})
+	enabledWithID := mustObject(t, ctx, hostPoolFSLogixAttrTypes(), hostPoolFSLogixTerraformModel{
+		Enabled: types.BoolValue(true),
+		ID:      types.StringValue("173"),
+	})
+	enabledWithoutID := mustObject(t, ctx, hostPoolFSLogixAttrTypes(), hostPoolFSLogixTerraformModel{
+		Enabled: types.BoolValue(true),
+		ID:      types.StringNull(),
+	})
+
+	cases := []struct {
+		name      string
+		fslogix   types.Object
+		wantError bool
+	}{
+		{name: "disabled with id is rejected", fslogix: disabledWithID, wantError: true},
+		{name: "disabled with unknown id is rejected", fslogix: disabledWithUnknownID, wantError: true},
+		{name: "disabled without id is allowed", fslogix: disabledWithoutID, wantError: false},
+		{name: "enabled with id is allowed", fslogix: enabledWithID, wantError: false},
+		{name: "enabled without id is rejected", fslogix: enabledWithoutID, wantError: true},
+		{name: "null block is allowed", fslogix: types.ObjectNull(hostPoolFSLogixAttrTypes()), wantError: false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var diags diag.Diagnostics
+			validateHostPoolFSLogixConfig(ctx, tc.fslogix, &diags)
+			if tc.wantError && !diags.HasError() {
+				t.Fatalf("expected a validation error, got none")
+			}
+			if !tc.wantError && diags.HasError() {
+				t.Fatalf("expected no validation error, got %#v", diags)
+			}
+		})
+	}
+}
+
+func TestFlattenHostPoolVMDeploymentMapsDedicatedHostStrings(t *testing.T) {
 	groupID := "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg/providers/Microsoft.Compute/hostGroups/group"
 	hostID := groupID + "/hosts/host"
 
@@ -810,13 +865,189 @@ func TestFlattenHostPoolVMDeploymentMapsDedicatedHostOptNilStrings(t *testing.T)
 	if cfg.DedicatedHostID == nil || *cfg.DedicatedHostID != hostID {
 		t.Fatalf("expected dedicated host ID to flatten, got %#v", cfg.DedicatedHostID)
 	}
+}
 
-	cfg = flattenHostPoolVMDeployment(&nmeapi.HostPoolVmDeployment{})
-	if cfg.DedicatedHostGroupID != nil {
-		t.Fatalf("expected unset dedicated host group ID to flatten nil, got %#v", cfg.DedicatedHostGroupID)
+func TestHostPoolAutoScaleAssignmentsIgnoreOtherTargets(t *testing.T) {
+	id := azureHostPoolID{SubscriptionID: "11111111-2222-3333-4444-555555555555", ResourceGroup: "rg", Name: "pool"}
+	client := newTestGeneratedClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/auto-scale-profile":
+			fmt.Fprint(w, `[{"id":7,"name":"profile","mode":"Default"}]`)
+		case "/api/v1/auto-scale-profile/7/assignments":
+			fmt.Fprintf(w, `[
+					{"id":1,"profileId":7,"type":"Primary"},
+					{"id":2,"profileId":7,"type":"Primary","hostPoolId":null},
+					{"id":3,"profileId":7,"type":"Primary","globalPoolId":50},
+					{"id":4,"profileId":7,"type":"Primary","globalPoolGroupId":60},
+					{"id":5,"profileId":7,"type":"Primary","hostPoolId":"unrelated"},
+					{"id":6,"profileId":7,"type":"Secondary","hostPoolId":%q},
+					{"id":7,"profileId":7,"type":"Primary","hostPoolId":%q}
+				]`, id.String(), strings.ToUpper(id.String()))
+		default:
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			http.Error(w, "unexpected request", http.StatusBadRequest)
+		}
+	})
+	assignments, err := newHostPoolAPI(client).autoScaleAssignmentsForHostPool(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if cfg.DedicatedHostID != nil {
-		t.Fatalf("expected unset dedicated host ID to flatten nil, got %#v", cfg.DedicatedHostID)
+	if len(assignments) != 1 || assignments[0].ID != 7 {
+		t.Fatalf("expected only the matching primary ARM target, got %#v", assignments)
+	}
+}
+
+const hostPoolVMDeploymentResponseJSON = `{
+	"alwaysPromptForPassword":false,"securityType":"TrustedLaunch","secureBootEnabled":true,
+	"vTpmEnabled":true,"integrityMonitoring":false,"useDedicatedHosts":false,
+	"dedicatedHostGroupId":null,"dedicatedHostId":null,"encryptionAtHost":false,
+	"confidentialDiskEncryption":false,"diskEncryptionSetsIds":[],"bootDiagEnabled":true,
+	"bootDiagStorageAccountsIds":[],"watermarking":{"enabled":false,"scale":0,"opacity":0,"widthFactor":0,"heightFactor":0},
+	"runAppPolicies":false,"capacityReservationGroupsIds":[],"patchOrchestration":"Default",
+	"enableHEVC":true,"enableAppvClientService":false,"isAcceleratedNetworkingEnabled":true,
+	"forceVMRestart":false,"enableTimezoneRedirection":true,"vmTimezone":"Pacific Standard Time",
+	"installGPUDrivers":true,"useAvailabilityZones":false,"shadowUserAssignments":[],
+	"isShadowUsersEnabled":false,"enableVmDeallocation":true,"installCertificates":false,
+	"scriptedActions":{"onCreate":{"enabled":false,"scriptedActions":[],"activeDirectoryId":null,"onFailure":null},
+	"onStart":{"enabled":false,"scriptedActions":[],"activeDirectoryId":null,"onFailure":"None"},
+	"onStop":{"enabled":false,"scriptedActions":[],"activeDirectoryId":null,"onFailure":null},
+	"onRemove":{"enabled":false,"scriptedActions":[],"activeDirectoryId":null,"onFailure":null},
+	"onHostCreate":{"enabled":false,"scriptedActions":[],"activeDirectoryId":null,"onFailure":null}},
+	"rdpShortpath":"DoNothing","complianceEnforcement":"None","complianceTimeout":null,
+	"entraIdGroups":[],"entraDeviceTimeoutInMinutes":30,"preferredDiskControllerType":"NVMe",
+	"proximityPlacementGroupIds":[],"applicationSecurityGroupIds":[],"userAssignedIdentityIds":[]
+}`
+
+func TestHostPoolVMDeploymentNullableResponses(t *testing.T) {
+	id := azureHostPoolID{SubscriptionID: "11111111-2222-3333-4444-555555555555", ResourceGroup: "rg", Name: "pool"}
+	for _, method := range []string{http.MethodGet, http.MethodPatch} {
+		t.Run(method, func(t *testing.T) {
+			client := newTestGeneratedClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != method {
+					t.Errorf("expected %s, got %s", method, r.Method)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprint(w, hostPoolVMDeploymentResponseJSON)
+			})
+			var resp *nmeapi.HostPoolVmDeployment
+			var err error
+			if method == http.MethodGet {
+				resp, err = client.NmeHostPoolVmDeploymentPropertiesGet(context.Background(), hostPoolVMDeploymentGetParams(id))
+			} else {
+				resp, err = client.NmeHostPoolVmDeploymentPropertiesUpdate(context.Background(),
+					expandHostPoolVMDeploymentUpdate(&hostPoolVMDeploymentConfig{UseDedicatedHosts: ptr(false)}),
+					hostPoolVMDeploymentUpdateParams(id))
+			}
+			if err != nil {
+				t.Fatalf("expected nullable response to decode, got %v", err)
+			}
+			cfg := flattenHostPoolVMDeployment(resp)
+			if cfg.UseDedicatedHosts == nil || *cfg.UseDedicatedHosts || cfg.DedicatedHostGroupID != nil || cfg.DedicatedHostID != nil {
+				t.Fatalf("expected disabled dedicated hosts with null IDs, got %#v", cfg)
+			}
+		})
+	}
+}
+
+func TestFlattenHostPoolVMDeploymentNullableFields(t *testing.T) {
+	tests := []struct {
+		name     string
+		fields   string
+		wantBool *bool
+		wantID   *string
+		wantList []string
+		wantMark *hostPoolWatermarkingConfig
+	}{
+		{name: "omitted", fields: `{}`},
+		{name: "null", fields: `{
+			"alwaysPromptForPassword":null,"secureBootEnabled":null,"vTpmEnabled":null,
+			"integrityMonitoring":null,"useDedicatedHosts":null,"runAppPolicies":null,"enableHEVC":null,
+			"dedicatedHostGroupId":null,"dedicatedHostId":null,"diskEncryptionSetsIds":null,
+			"bootDiagStorageAccountsIds":null,"capacityReservationGroupsIds":null,"watermarking":null
+		}`},
+		{name: "false and empty", fields: `{
+			"alwaysPromptForPassword":false,"secureBootEnabled":false,"vTpmEnabled":false,
+			"integrityMonitoring":false,"useDedicatedHosts":false,"runAppPolicies":false,"enableHEVC":false,
+			"dedicatedHostGroupId":"","dedicatedHostId":"","diskEncryptionSetsIds":[],
+			"bootDiagStorageAccountsIds":[],"capacityReservationGroupsIds":[],
+			"watermarking":{"enabled":false,"scale":0,"opacity":0,"widthFactor":0,"heightFactor":0}
+		}`, wantBool: ptr(false), wantID: ptr(""), wantList: []string{},
+			wantMark: &hostPoolWatermarkingConfig{Enabled: ptr(false), Scale: ptr(int32(0)), Opacity: ptr(int32(0)), WidthFactor: ptr(int32(0)), HeightFactor: ptr(int32(0))}},
+		{name: "populated", fields: `{
+			"alwaysPromptForPassword":true,"secureBootEnabled":true,"vTpmEnabled":true,
+			"integrityMonitoring":true,"useDedicatedHosts":true,"runAppPolicies":true,"enableHEVC":true,
+			"dedicatedHostGroupId":"id","dedicatedHostId":"id","diskEncryptionSetsIds":["id"],
+			"bootDiagStorageAccountsIds":["id"],"capacityReservationGroupsIds":["id"],
+			"watermarking":{"enabled":true,"scale":1,"opacity":20,"widthFactor":30,"heightFactor":40}
+		}`, wantBool: ptr(true), wantID: ptr("id"), wantList: []string{"id"},
+			wantMark: &hostPoolWatermarkingConfig{Enabled: ptr(true), Scale: ptr(int32(1)), Opacity: ptr(int32(20)), WidthFactor: ptr(int32(30)), HeightFactor: ptr(int32(40))}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var payload, fields map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(hostPoolVMDeploymentResponseJSON), &payload); err != nil {
+				t.Fatal(err)
+			}
+			for _, field := range []string{
+				"alwaysPromptForPassword", "secureBootEnabled", "vTpmEnabled", "integrityMonitoring",
+				"useDedicatedHosts", "runAppPolicies", "enableHEVC", "dedicatedHostGroupId", "dedicatedHostId",
+				"diskEncryptionSetsIds", "bootDiagStorageAccountsIds", "capacityReservationGroupsIds", "watermarking",
+			} {
+				delete(payload, field)
+			}
+			if err := json.Unmarshal([]byte(tc.fields), &fields); err != nil {
+				t.Fatal(err)
+			}
+			for field, value := range fields {
+				payload[field] = value
+			}
+			data, err := json.Marshal(payload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var resp nmeapi.HostPoolVmDeployment
+			if err := json.Unmarshal(data, &resp); err != nil {
+				t.Fatal(err)
+			}
+			cfg := flattenHostPoolVMDeployment(&resp)
+			for name, value := range map[string]*bool{
+				"alwaysPromptForPassword": cfg.AlwaysPromptForPassword, "secureBootEnabled": cfg.SecureBootEnabled,
+				"vTpmEnabled": cfg.VTpmEnabled, "integrityMonitoring": cfg.IntegrityMonitoring,
+				"useDedicatedHosts": cfg.UseDedicatedHosts, "runAppPolicies": cfg.RunAppPolicies, "enableHEVC": cfg.EnableHEVC,
+			} {
+				if !reflect.DeepEqual(value, tc.wantBool) {
+					t.Errorf("%s: got %v, want %v", name, value, tc.wantBool)
+				}
+			}
+			if !reflect.DeepEqual(cfg.DedicatedHostGroupID, tc.wantID) || !reflect.DeepEqual(cfg.DedicatedHostID, tc.wantID) {
+				t.Errorf("unexpected dedicated-host IDs: %v, %v", cfg.DedicatedHostGroupID, cfg.DedicatedHostID)
+			}
+			for name, value := range map[string][]string{
+				"diskEncryptionSetsIds": cfg.DiskEncryptionSetIDs, "bootDiagStorageAccountsIds": cfg.BootDiagnosticsStorageIDs,
+				"capacityReservationGroupsIds": cfg.CapacityReservationGroupIDs,
+			} {
+				if !reflect.DeepEqual(value, tc.wantList) {
+					t.Errorf("%s: got %#v, want %#v", name, value, tc.wantList)
+				}
+			}
+			if !reflect.DeepEqual(cfg.Watermarking, tc.wantMark) {
+				t.Errorf("unexpected watermarking: got %#v, want %#v", cfg.Watermarking, tc.wantMark)
+			}
+		})
+	}
+}
+
+func TestHostPoolVMDeploymentResponseErrorsAreSurfaced(t *testing.T) {
+	client := newTestGeneratedClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, strings.Replace(hostPoolVMDeploymentResponseJSON, `"dedicatedHostGroupId":null`, `"dedicatedHostGroupId":123`, 1))
+	})
+	_, err := client.NmeHostPoolVmDeploymentPropertiesGet(context.Background(), nmeapi.NmeHostPoolVmDeploymentPropertiesGetParams{
+		SubscriptionId: "11111111-2222-3333-4444-555555555555", ResourceGroup: "rg", HostPoolName: "pool",
+	})
+	if err == nil || !strings.Contains(err.Error(), "dedicatedHostGroupId") {
+		t.Fatalf("expected an explicit malformed response error, got %v", err)
 	}
 }
 

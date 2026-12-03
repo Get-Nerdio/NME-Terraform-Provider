@@ -7,6 +7,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	nmeapi "github.com/nerdio/terraform-provider-nme/internal/client/api"
 )
 
@@ -15,6 +16,15 @@ var _ datasource.DataSourceWithConfigure = (*workspaceDataSource)(nil)
 
 type workspaceDataSource struct {
 	client *nmeapi.Client
+}
+
+type workspaceDataSourceModel struct {
+	ID              types.String `tfsdk:"id"`
+	ResourceGroupID types.String `tfsdk:"resource_group_id"`
+	Name            types.String `tfsdk:"name"`
+	Location        types.String `tfsdk:"location"`
+	FriendlyName    types.String `tfsdk:"friendly_name"`
+	Description     types.String `tfsdk:"description"`
 }
 
 func NewWorkspaceDataSource() datasource.DataSource {
@@ -75,7 +85,7 @@ func (d *workspaceDataSource) Configure(ctx context.Context, req datasource.Conf
 }
 
 func (d *workspaceDataSource) Read(ctx context.Context, req datasource.ReadRequest, resp *datasource.ReadResponse) {
-	var config workspaceModel
+	var config workspaceDataSourceModel
 	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
 	if resp.Diagnostics.HasError() {
 		return
@@ -102,6 +112,14 @@ func (d *workspaceDataSource) Read(ctx context.Context, req datasource.ReadReque
 		return
 	}
 
-	state := flattenWorkspace(*workspace)
+	workspaceState := flattenWorkspace(*workspace)
+	state := workspaceDataSourceModel{
+		ID:              workspaceState.ID,
+		ResourceGroupID: workspaceState.ResourceGroupID,
+		Name:            workspaceState.Name,
+		Location:        workspaceState.Location,
+		FriendlyName:    workspaceState.FriendlyName,
+		Description:     workspaceState.Description,
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }

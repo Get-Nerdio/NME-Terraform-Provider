@@ -389,7 +389,8 @@ func (api *hostPoolAPI) autoScaleAssignmentsForHostPool(ctx context.Context, id 
 			if assignment.Type != nmeapi.AutoScaleTemplateAssignmentTypePrimary {
 				continue
 			}
-			if sameHostPoolARMID(assignment.HostPoolId, expectedID) {
+			hostPoolID, ok := assignment.HostPoolId.Get()
+			if ok && sameHostPoolARMID(hostPoolID, expectedID) {
 				result = append(result, assignment)
 			}
 		}
@@ -910,28 +911,30 @@ func flattenHostPoolVMDeployment(resp *nmeapi.HostPoolVmDeployment) *hostPoolVMD
 		EntraIDGroups:                resp.EntraIdGroups,
 		EntraDeviceTimeoutInMinutes:  ptr(resp.EntraDeviceTimeoutInMinutes),
 		PreferredDiskControllerType:  ptr(string(resp.PreferredDiskControllerType)),
-		AlwaysPromptForPassword:      ptr(resp.AlwaysPromptForPassword),
+		AlwaysPromptForPassword:      boolPtrFromOptNil(resp.AlwaysPromptForPassword),
 		SecurityType:                 ptr(string(resp.SecurityType)),
-		SecureBootEnabled:            ptr(resp.SecureBootEnabled),
-		VTpmEnabled:                  ptr(resp.VTpmEnabled),
-		IntegrityMonitoring:          ptr(resp.IntegrityMonitoring),
-		UseDedicatedHosts:            ptr(resp.UseDedicatedHosts),
+		SecureBootEnabled:            boolPtrFromOptNil(resp.SecureBootEnabled),
+		VTpmEnabled:                  boolPtrFromOptNil(resp.VTpmEnabled),
+		IntegrityMonitoring:          boolPtrFromOptNil(resp.IntegrityMonitoring),
+		UseDedicatedHosts:            boolPtrFromOptNil(resp.UseDedicatedHosts),
 		DedicatedHostGroupID:         stringPtrFromOptNil(resp.DedicatedHostGroupId),
 		DedicatedHostID:              stringPtrFromOptNil(resp.DedicatedHostId),
 		EncryptionAtHost:             ptr(resp.EncryptionAtHost),
 		ConfidentialDiskEncryption:   ptr(resp.ConfidentialDiskEncryption),
-		DiskEncryptionSetIDs:         resp.DiskEncryptionSetsIds,
+		DiskEncryptionSetIDs:         stringArrayFromOptNil(resp.DiskEncryptionSetsIds),
 		BootDiagnosticsEnabled:       ptr(resp.BootDiagEnabled),
-		BootDiagnosticsStorageIDs:    resp.BootDiagStorageAccountsIds,
-		Watermarking:                 flattenHostPoolWatermarking(resp.Watermarking),
-		RunAppPolicies:               ptr(resp.RunAppPolicies),
-		CapacityReservationGroupIDs:  resp.CapacityReservationGroupsIds,
+		BootDiagnosticsStorageIDs:    stringArrayFromOptNil(resp.BootDiagStorageAccountsIds),
+		RunAppPolicies:               boolPtrFromOptNil(resp.RunAppPolicies),
+		CapacityReservationGroupIDs:  stringArrayFromOptNil(resp.CapacityReservationGroupsIds),
 		PatchOrchestration:           ptr(string(resp.PatchOrchestration)),
-		EnableHEVC:                   ptr(resp.EnableHEVC),
+		EnableHEVC:                   boolPtrFromOptNil(resp.EnableHEVC),
 		EnableAppVClientService:      ptr(resp.EnableAppvClientService),
 	}
 	if value, ok := resp.VmTimezone.Get(); ok {
 		result.VMTimezone = &value
+	}
+	if value, ok := resp.Watermarking.Get(); ok {
+		result.Watermarking = flattenHostPoolWatermarking(value)
 	}
 	if value, ok := resp.ComplianceTimeout.Get(); ok {
 		result.ComplianceTimeout = &value
@@ -1157,6 +1160,7 @@ func dynamicPoolConfigurationFromProfile(profile nmeapi.AutoScaleProfile, config
 }
 
 func applyDefaultAutoScaleProfile(result *nmeapi.DynamicPoolConfiguration, cfg nmeapi.AutoScaleDefaultConfiguration) {
+	result.AutoScaleMethod = cfg.AutoScaleMethod
 	result.IsSingleUserDesktop = false
 	result.ActiveHostType = cfg.Size.ActiveHostType
 	result.HostPoolCapacity = cfg.Size.HostPoolCapacity

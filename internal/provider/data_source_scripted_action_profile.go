@@ -78,6 +78,10 @@ func scriptedActionProfileConfigurationDataSourceSchema(description string) sche
 				Computed:            true,
 				MarkdownDescription: "Whether scripted actions are enabled for this trigger.",
 			},
+			"on_failure": schema.StringAttribute{
+				Computed:            true,
+				MarkdownDescription: "Failure policy for this trigger.",
+			},
 			"active_directory_id": schema.Int64Attribute{
 				Computed:            true,
 				MarkdownDescription: "NME Active Directory configuration ID for this trigger.",

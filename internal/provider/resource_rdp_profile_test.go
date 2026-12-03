@@ -64,12 +64,18 @@ func TestValidateRDPProfileConfig(t *testing.T) {
 			expectError: true,
 		},
 		{
-			name: "blank settings",
+			name: "whitespace settings",
 			model: rdpProfileModel{
 				Name:     types.StringValue("profile-a"),
 				Settings: types.StringValue("  "),
 			},
-			expectError: true,
+		},
+		{
+			name: "empty settings",
+			model: rdpProfileModel{
+				Name:     types.StringValue("profile-a"),
+				Settings: types.StringValue(""),
+			},
 		},
 	}
 
@@ -84,12 +90,23 @@ func TestValidateRDPProfileConfig(t *testing.T) {
 	}
 }
 
+func TestRDPProfileEmptySettingsPayloads(t *testing.T) {
+	model := rdpProfileModel{Name: types.StringValue("empty"), Settings: types.StringValue("")}
+	create := expandRDPProfileCreate(model)
+	if err := create.Validate(); err != nil {
+		t.Fatalf("empty create settings must be valid: %v", err)
+	}
+	update := expandRDPProfileUpdate(model)
+	if settings, ok := update.Settings.Get(); !ok || settings != "" {
+		t.Fatal("update must explicitly send empty settings")
+	}
+}
+
 func TestExpandRDPProfileCreateMapsTerraformModelToAPI(t *testing.T) {
 	model := rdpProfileModel{
 		Name:     types.StringValue("profile-a"),
 		Settings: types.StringValue("redirectclipboard:i:1;use multimon:i:1"),
 	}
-
 	request := expandRDPProfileCreate(model)
 	if request.Name != "profile-a" {
 		t.Fatalf("unexpected name: %q", request.Name)

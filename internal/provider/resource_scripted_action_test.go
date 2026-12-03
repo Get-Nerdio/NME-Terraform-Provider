@@ -68,6 +68,22 @@ func TestValidateScriptedActionConfig(t *testing.T) {
 			expectError: true,
 		},
 		{
+			name: "timeout at minimum",
+			model: testScriptedActionValidationModel(
+				types.StringValue(string(nmeapi.ScriptExecutionModeIndividual)),
+				types.StringValue(string(nmeapi.ExecutionEnvironmentEnumAzureAutomation)),
+				types.Int64Value(10),
+			),
+		},
+		{
+			name: "timeout at maximum",
+			model: testScriptedActionValidationModel(
+				types.StringValue(string(nmeapi.ScriptExecutionModeIndividual)),
+				types.StringValue(string(nmeapi.ExecutionEnvironmentEnumAzureAutomation)),
+				types.Int64Value(180),
+			),
+		},
+		{
 			name: "timeout below minimum",
 			model: testScriptedActionValidationModel(
 				types.StringValue(string(nmeapi.ScriptExecutionModeIndividual)),

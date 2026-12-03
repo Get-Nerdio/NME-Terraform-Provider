@@ -2,15 +2,66 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 	nmeapi "github.com/nerdio/terraform-provider-nme/internal/client/api"
 )
+
+func TestScriptedActionProfileFailurePolicyRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	for _, policy := range []nmeapi.ScriptedActionFailureAction{
+		nmeapi.ScriptedActionFailureActionNone, nmeapi.ScriptedActionFailureActionDrainMode, nmeapi.ScriptedActionFailureActionDrainModeAndRestrictAutoscale,
+	} {
+		t.Run(string(policy), func(t *testing.T) {
+			config := sampleAPIProfileConfig(1, false, []nmeapi.ScriptedActionOption{})
+			config.OnFailure = policy
+			profile := nmeapi.HostPoolScriptedActionProfile{ID: 1, Name: "profile", Configurations: nmeapi.HostPoolScriptedActionProfileConfigurations{
+				OnVmCreate: config, OnHostCreate: config, OnStart: config, OnStop: config, OnRemove: config,
+			}}
+			var diags diag.Diagnostics
+			model := flattenScriptedActionProfile(ctx, profile, &diags)
+			model.Description = types.StringValue("unrelated change")
+			create := expandScriptedActionProfileCreate(ctx, model, &diags)
+			update := expandScriptedActionProfileUpdate(ctx, model, &diags)
+			payload, err := json.Marshal(update)
+			if err != nil || diags.HasError() {
+				t.Fatalf("conversion failed: %v, %v", err, diags)
+			}
+			if strings.Count(string(payload), `"onFailure":"`+string(policy)+`"`) != 5 {
+				t.Fatalf("failure policy was lost on update: %s", payload)
+			}
+			createPayload, err := json.Marshal(create)
+			if err != nil || strings.Count(string(createPayload), `"onFailure":"`+string(policy)+`"`) != 5 {
+				t.Fatalf("failure policy was lost on create: %s, %v", createPayload, err)
+			}
+			var rs resource.SchemaResponse
+			NewScriptedActionProfileResource().Schema(ctx, resource.SchemaRequest{}, &rs)
+			var ds datasource.SchemaResponse
+			NewScriptedActionProfileDataSource().Schema(ctx, datasource.SchemaRequest{}, &ds)
+			for _, state := range []tfsdk.State{{Schema: rs.Schema}, {Schema: ds.Schema}} {
+				if diags := state.Set(ctx, &model); diags.HasError() {
+					t.Fatal(diags)
+				}
+			}
+		})
+	}
+	var diags diag.Diagnostics
+	value := scriptedActionProfileConfigurationObject(t, false, nil)
+	create := expandScriptedActionProfileConfigurationCreate(ctx, value, &diags)
+	update := expandScriptedActionProfileConfigurationUpdate(ctx, value, &diags)
+	if diags.HasError() || create.OnFailure.IsSet() || update.OnFailure.IsSet() {
+		t.Fatalf("omitted policy must not send an invented default: %v", diags)
+	}
+}
 
 func TestScriptedActionProfileSchemaIDsAreComputedOnly(t *testing.T) {
 	ctx := context.Background()
@@ -256,6 +307,7 @@ func sampleAPIProfileConfig(id int32, enabled bool, options []nmeapi.ScriptedAct
 		ID:              id,
 		Enabled:         enabled,
 		ScriptedActions: options,
+		OnFailure:       nmeapi.ScriptedActionFailureActionNone,
 	}
 }
 

@@ -9,3 +9,7 @@ data "nme_auto_scale_profile" "example_by_id" {
 output "auto_scale_profile_mode" {
   value = data.nme_auto_scale_profile.example_by_name.mode
 }
+
+output "auto_scale_method" {
+  value = data.nme_auto_scale_profile.example_by_name.default.auto_scale_method
+}

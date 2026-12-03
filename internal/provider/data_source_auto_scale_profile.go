@@ -63,6 +63,7 @@ func dsAutoScaleDefaultConfigSchema() schema.SingleNestedAttribute {
 		Computed:            true,
 		MarkdownDescription: "Configuration for Default scaling mode.",
 		Attributes: map[string]schema.Attribute{
+			"auto_scale_method":  schema.StringAttribute{Computed: true},
 			"avd_properties":     dsSharedAvdPropertiesSchema(),
 			"size":               dsHostPoolSizeSchema(),
 			"triggers":           dsTriggersSchema(),
@@ -170,9 +171,45 @@ func dsTriggersSchema() schema.ListNestedAttribute {
 						"bypass_drain_mode":      schema.BoolAttribute{Computed: true},
 					},
 				},
-				"personal_auto_grow":   schema.BoolAttribute{Computed: true},
-				"personal_auto_shrink": schema.BoolAttribute{Computed: true},
+				"personal_auto_grow": schema.SingleNestedAttribute{
+					Computed: true,
+					Attributes: map[string]schema.Attribute{
+						"unit":                 schema.Int64Attribute{Computed: true},
+						"unassigned_threshold": schema.Int64Attribute{Computed: true},
+					},
+				},
+				"personal_auto_shrink": dsPersonalAutoShrinkConfigSchema(),
 			},
+		},
+	}
+}
+
+func dsPersonalAutoShrinkConfigSchema() schema.SingleNestedAttribute {
+	return schema.SingleNestedAttribute{
+		Computed: true,
+		Attributes: map[string]schema.Attribute{
+			"session_type":             schema.StringAttribute{Computed: true},
+			"action":                   schema.StringAttribute{Computed: true},
+			"host_idle_days_threshold": schema.Int64Attribute{Computed: true},
+			"deletion_delay":           schema.Int64Attribute{Computed: true},
+			"excluded_objects": schema.ListNestedAttribute{
+				Computed: true,
+				NestedObject: schema.NestedAttributeObject{
+					Attributes: map[string]schema.Attribute{
+						"object_id":   schema.StringAttribute{Computed: true},
+						"object_type": schema.StringAttribute{Computed: true},
+					},
+				},
+			},
+			"is_notifications_enabled":            schema.BoolAttribute{Computed: true},
+			"exclude_unassigned":                  schema.BoolAttribute{Computed: true},
+			"notification_mailbox":                schema.StringAttribute{Computed: true},
+			"admin_notification_emails":           schema.ListAttribute{Computed: true, ElementType: types.StringType},
+			"notification_subject_template":       schema.StringAttribute{Computed: true},
+			"notification_template":               schema.StringAttribute{Computed: true},
+			"notification_frequency":              schema.Int64Attribute{Computed: true},
+			"admin_notification_template":         schema.StringAttribute{Computed: true},
+			"admin_notification_subject_template": schema.StringAttribute{Computed: true},
 		},
 	}
 }
@@ -335,10 +372,6 @@ func dsAutoHealConfigSchema() schema.SingleNestedAttribute {
 		Computed: true,
 		Attributes: map[string]schema.Attribute{
 			"enable": schema.BoolAttribute{Computed: true},
-			"config": schema.SingleNestedAttribute{
-				Computed:   true,
-				Attributes: dsAutoHealConfigItemAttributes(),
-			},
 			"configs": schema.ListNestedAttribute{
 				Computed: true,
 				NestedObject: schema.NestedAttributeObject{
